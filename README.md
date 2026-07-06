@@ -229,7 +229,42 @@ This will launch:
 
 ## End-to-End Testing
 
-### 1. Generate Normal Traffic
+### Service URLs
+
+| Service | URL | Notes |
+|---------|-----|-------|
+| Fund Transfer API | http://localhost:18000/docs | Swagger UI |
+| Prometheus | http://localhost:19090 | Targets, query metrics |
+| Alertmanager | http://localhost:19093 | Active alerts |
+| Grafana | http://localhost:13000 (admin/admin) | Dashboards |
+| Webhook Receiver | http://localhost:18001/docs | Mock webhook |
+
+---
+
+### 1. Verify Metrics Endpoint
+
+Before generating traffic, confirm metrics are exposed:
+
+```bash
+curl -s http://localhost:18000/metrics | grep fund_transfer_total
+```
+
+Expected output:
+```
+# HELP fund_transfer_total Total fund transfer requests
+# TYPE fund_transfer_total counter
+fund_transfer_total{error_code="none",status="success"} 0.0
+```
+
+Also verify Prometheus is scraping successfully:
+```bash
+curl -s 'http://localhost:19090/api/v1/query?query=up'
+```
+Expected: `up{job="fund-transfer-service"} = 1`
+
+---
+
+### 2. Generate Normal Traffic
 
 In a separate terminal:
 
@@ -240,12 +275,19 @@ while true; do
 done
 ```
 
-Observe the Grafana dashboard at http://localhost:13000 — you should see:
+After ~30 seconds, open the Grafana dashboard:
+```
+http://localhost:13000/d/ops-vision/ops-vision-fund-transfer-dashboard
+```
+
+You should see:
 - Success rate ~85%
 - Error rate fluctuating around 15%
 - P95 latency under 1 s
 
-### 2. Trigger an Alert (High Failure Rate)
+---
+
+### 3. Trigger an Alert (High Failure Rate)
 
 The service is hard-coded to 15% failure. To force an alert, temporarily increase the failure rate by modifying `fund-transfer-service/main.py`:
 
@@ -256,7 +298,7 @@ is_success = random.random() < 0.85
 is_success = random.random() < 0.50   # 50% failure
 ```
 
-Then rebuild:
+Then rebuild and restart:
 
 ```bash
 docker-compose up --build -d fund-transfer-service
@@ -264,7 +306,11 @@ docker-compose up --build -d fund-transfer-service
 
 Generate traffic again. Within **1–2 minutes**, the alert `FundTransferHighFailureRate` will fire.
 
-### 3. Verify Alert Delivery
+Watch the Alertmanager UI (http://localhost:19093) — the alert will appear as **Firing** (red).
+
+---
+
+### 4. Verify Alert Delivery
 
 Check the webhook receiver logs:
 
@@ -272,31 +318,37 @@ Check the webhook receiver logs:
 docker logs -f webhook-receiver
 ```
 
-You should see JSON payloads like:
+You should see a complete alert lifecycle:
 
+**a) Alert Firing:**
 ```json
-{
-  "event": "alert_received",
-  "payload": { ... }
-}
-{
-  "event": "whatsapp_alert_sent",
-  "severity": "critical",
-  "summary": "High failure rate detected on Fund Transfer",
-  "team": "tech-support"
-}
-{
-  "event": "ticket_created",
-  "alertname": "FundTransferHighFailureRate",
-  "service": "fund-transfer"
-}
+{"event": "alert_received", "payload": {"status": "firing", ...}}
+{"event": "whatsapp_alert_sent", "severity": "critical", "summary": "High failure rate detected on Fund Transfer", "team": "tech-support"}
+{"event": "ticket_created", "alertname": "FundTransferHighFailureRate", "service": "fund-transfer"}
 ```
 
-Also verify in Alertmanager UI: http://localhost:19093
+**b) Alert Resolved** (after you restore normal operation):
+```json
+{"event": "alert_received", "payload": {"status": "resolved", ...}}
+```
 
-### 4. Restore Normal Operation
+---
 
-Revert `main.py` back to `0.85`, rebuild, and confirm the alert resolves.
+### 5. Restore Normal Operation
+
+Revert `fund-transfer-service/main.py` back to:
+
+```python
+is_success = random.random() < 0.85
+```
+
+Rebuild:
+
+```bash
+docker-compose up --build -d fund-transfer-service
+```
+
+Continue generating traffic and confirm in the webhook logs that the alert resolves within 1–2 minutes.
 
 ---
 
