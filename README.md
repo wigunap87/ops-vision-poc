@@ -217,11 +217,11 @@ This will launch:
 
 | Service | URL | Purpose |
 |---------|-----|---------|
-| Fund Transfer Service | http://localhost:8000 | Simulated API + `/metrics` |
-| Webhook Receiver | http://localhost:8001 | Mock alert consumer |
-| Prometheus | http://localhost:9090 | Metrics & alerting engine |
-| Alertmanager | http://localhost:9093 | Alert routing UI |
-| Grafana | http://localhost:3000 | Dashboards (admin / admin) |
+| Fund Transfer Service | http://localhost:18000 | Simulated API + `/metrics` |
+| Webhook Receiver | http://localhost:18001 | Mock alert consumer |
+| Prometheus | http://localhost:19090 | Metrics & alerting engine |
+| Alertmanager | http://localhost:19093 | Alert routing UI |
+| Grafana | http://localhost:13000 | Dashboards (admin / admin) |
 
 > **Note:** On first run, Grafana may take 10–15 seconds to initialise provisioning.
 
@@ -235,12 +235,12 @@ In a separate terminal:
 
 ```bash
 while true; do
-  curl -s -X POST http://localhost:8000/transfer > /dev/null
+  curl -s -X POST http://localhost:18000/transfer > /dev/null
   sleep 0.5
 done
 ```
 
-Observe the Grafana dashboard at http://localhost:3000 — you should see:
+Observe the Grafana dashboard at http://localhost:13000 — you should see:
 - Success rate ~85%
 - Error rate fluctuating around 15%
 - P95 latency under 1 s
@@ -292,7 +292,7 @@ You should see JSON payloads like:
 }
 ```
 
-Also verify in Alertmanager UI: http://localhost:9093
+Also verify in Alertmanager UI: http://localhost:19093
 
 ### 4. Restore Normal Operation
 
