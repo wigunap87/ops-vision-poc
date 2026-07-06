@@ -1,0 +1,39 @@
+# Ops Vision – Architecture Diagram
+
+```mermaid
+flowchart TB
+    subgraph Sources["Digital Applications"]
+        BM["B Mobile\n(Strategic App)"]
+        BC["B Corp\n(Strategic App)"]
+        OA["Other Digital Apps"]
+    end
+
+    subgraph Ingestion["Ingestion Layer"]
+        FTS["Fund Transfer Service\nFastAPI + prometheus-client"]
+        Otel["OpenTelemetry SDK\n(Conceptual)"]
+    end
+
+    subgraph Processing["Processing & Storage"]
+        Prom["Prometheus\nTSDB + Alert Rules"]
+        AM["Alertmanager\nRouting & Grouping"]
+        Graf["Grafana\nDashboards & Visualisation"]
+    end
+
+    subgraph Actions["Alerting & Ticketing"]
+        WR["Webhook Receiver\n(Mock WA + Ticket)"]
+        WA["WhatsApp Alerts\n(Technical Support)"]
+        TK["Automated Tickets\n(Internal System)"]
+    end
+
+    BM -->|HTTP /transfer| FTS
+    BC -->|HTTP /transfer| FTS
+    OA -->|HTTP /transfer| FTS
+    FTS -->|/metrics| Prom
+    FTS -->|JSON Logs| Loki[(Loki / ES\nLong-term Audit)]
+    Prom -->|Alert| AM
+    AM -->|Webhook| WR
+    WR -->|Simulate| WA
+    WR -->|Simulate| TK
+    Prom -->|Query| Graf
+    Graf -->|Visualise| Prom
+```
