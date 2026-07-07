@@ -15,7 +15,7 @@ groups:
           team: tech-support
         annotations:
           summary: "High failure rate detected on Fund Transfer"
-          description: "Failure rate is above 10% for more than 1 minute."
+          description: "Global failure rate is above 10% for more than 1 minute."
 
       - alert: FundTransferHighLatency
         expr: |
@@ -30,3 +30,19 @@ groups:
         annotations:
           summary: "High latency on Fund Transfer"
           description: "P95 latency is above 500ms for more than 2 minutes."
+
+      - alert: FundTransferRegionFailureSpike
+        expr: |
+          (
+            rate(fund_transfer_total{status="failed"}[5m])
+            /
+            rate(fund_transfer_total[5m])
+          ) > 0.30
+        for: 2m
+        labels:
+          severity: critical
+          service: fund-transfer
+          team: regional-ops
+        annotations:
+          summary: "Region-level fund transfer failure spike"
+          description: "Failure rate in region {{ $labels.region }} is above 30% for more than 2 minutes." 

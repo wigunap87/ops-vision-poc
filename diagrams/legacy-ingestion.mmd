@@ -1,0 +1,54 @@
+# Ops Vision – Legacy System Ingestion Architecture
+
+```mermaid
+flowchart LR
+    subgraph Legacy["Legacy Enterprise Systems"]
+        MF["Mainframe (COBOL)\nLog Files"]
+        WSP["WebSphere (Java)\nJMX + OTel Agent"]
+        ORA["Oracle DB\nsql_exporter"]
+        LB["F5 / Load Balancer\nSNMP + Blackbox"]
+    end
+
+    subgraph Agents["Ingestion Agents"]
+        FB["Filebeat"]
+        JMX["JMX Exporter"]
+        OJ["OTel Java Agent"]
+        SE["SQL Exporter"]
+        SNMP["SNMP Exporter"]
+        BB["Blackbox Exporter"]
+    end
+
+    subgraph Collector["OpenTelemetry Collector"]
+        OC["Receive → Filter → Batch → Route"]
+    end
+
+    subgraph Kafka["Kafka Topics"]
+        K_M["metrics-raw"]
+        K_L["logs-raw"]
+        K_T["traces-raw"]
+    end
+
+    subgraph Downstream["Downstream Consumers"]
+        Prom["Prometheus"]
+        Loki["Loki / Elasticsearch"]
+        Tempo["Tempo / Jaeger"]
+    end
+
+    MF --> FB
+    WSP --> JMX & OJ
+    ORA --> SE
+    LB --> SNMP & BB
+    
+    FB --> OC
+    JMX --> OC
+    OJ --> OC
+    SE --> OC
+    SNMP --> OC
+    BB --> OC
+    
+    OC --> K_M & K_L & K_T
+    
+    K_M --> Prom
+    K_L --> Loki
+    K_T --> Tempo
+```
