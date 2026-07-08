@@ -7,7 +7,7 @@ services:
     ports:
       - "${FUND_TRANSFER_PORT:-18000}:8000"
     environment:
-      - FAILURE_RATE=0.15
+      - FAILURE_RATE=0.05
       - LATENCY_MAX=0.8
       - CONFIG_API_KEY=opsvision-poc-key
     networks:

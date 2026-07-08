@@ -3,7 +3,7 @@ import random
 import time
 import json
 import logging
-import base64
+from typing import Optional
 from fastapi import FastAPI, HTTPException, Request, Depends
 from prometheus_client import Counter, Histogram, generate_latest, CONTENT_TYPE_LATEST, REGISTRY
 from starlette.responses import Response
@@ -13,7 +13,7 @@ app = FastAPI(title="Fund Transfer Service", version="1.1.0")
 # ───────────────────────────────────────────────────────────
 # Environment-based configuration
 # ───────────────────────────────────────────────────────────
-FAILURE_RATE = float(os.getenv("FAILURE_RATE", "0.15"))
+FAILURE_RATE = float(os.getenv("FAILURE_RATE", "0.05"))
 LATENCY_MAX = float(os.getenv("LATENCY_MAX", "0.8"))
 CONFIG_API_KEY = os.getenv("CONFIG_API_KEY", "opsvision-poc-key")
 
@@ -77,7 +77,7 @@ def get_config():
 
 @app.post("/config")
 def update_config(
-    failure_rate: float = 0.15,
+    failure_rate: float = 0.05,
     latency_max: float = 0.8,
     token: str = Depends(verify_api_key),
 ):
@@ -105,7 +105,7 @@ def update_config(
     }
 
 @app.post("/transfer")
-def transfer(region: str = None):
+def transfer(region: Optional[str] = None):
     start = time.time()
     # Allow deterministic region selection for testing; default to random
     if region and region in REGIONS:

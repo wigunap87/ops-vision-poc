@@ -301,6 +301,7 @@ This PoC demonstrates a working end-to-end pipeline:
 ops-vision-poc/
 ├── .env
 ├── README.md
+├── e2e-test.sh          ← Automated end-to-end test suite
 ├── diagrams/
 │   ├── architecture.mmd
 │   └── legacy-ingestion.mmd
@@ -413,6 +414,51 @@ If any target shows **DOWN** (red), wait 10–15 seconds and refresh — the fir
 
 ## End-to-End Testing
 
+### Automated Test Suite (`e2e-test.sh`)
+
+A fully automated Bash test suite is included to validate the entire observability pipeline without manual steps.
+
+```bash
+# Ensure the stack is running first
+docker-compose up -d
+
+# Run the automated test
+./e2e-test.sh
+```
+
+**What it covers (16 assertions):**
+
+| Step | Assertion | Description |
+|------|-----------|-------------|
+| 1 | Metrics endpoint exposes `fund_transfer_total` | Service instrumentation is active |
+| 2 | Prometheus reports `up=1` | Scraping is healthy |
+| 3 | Runtime config shows `failure_rate=0.05` | Default config is correct |
+| 4 | Normal traffic generates Prometheus metrics | Traffic loop works end-to-end |
+| 5 | `FundTransferHighFailureRate` alert fires | Alert rule evaluation is correct |
+| 6 | Webhook receives alert payload | `alert_received` event logged |
+| 7 | Webhook simulates WhatsApp alert | `whatsapp_alert_sent` event logged |
+| 8 | Webhook simulates ticket creation | `ticket_created` event logged |
+| 9 | Alert resolves after restoring normal config | `rate()` drops below threshold |
+| N-1 | `up=0` when service is stopped | Target-down detection |
+| N-2 | `rate()` handles zero traffic gracefully | No Prometheus errors on empty series |
+| N-3 | Invalid config rejected with HTTP 422 | Input validation (failure_rate > 1.0, latency_max ≤ 0) |
+| N-4 | Region alert fires for isolated degradation | `FundTransferRegionFailureSpike` for JKT |
+| N-5 | Alertmanager retries when webhook is down | Retry logs visible; pipeline resumes after restart |
+| N-6 | `rate()` handles slow traffic gracefully | No NaN or error on very low volume |
+
+**Requirements to run:**
+- All containers healthy (`docker-compose up -d`)
+- Bash 4+ with `curl`, `grep`, `docker` CLI available
+- ~15 minutes total runtime (dominated by Prometheus `rate()` windows and alert `for` periods)
+
+> **Tip:** For a clean test run, reset the stack first: `docker-compose down -v && docker-compose up -d`
+
+---
+
+### Manual Testing Steps
+
+If you prefer to step through the pipeline manually, follow the sections below.
+
 ### Service URLs
 
 | Service | Default URL | Notes |
@@ -460,7 +506,7 @@ curl -s http://localhost:18000/config
 
 Expected:
 ```json
-{"failure_rate": 0.15, "latency_max": 0.8, "regions": ["JKT", "SBY", "BDG", "DPS"]}
+{"failure_rate": 0.05, "latency_max": 0.8, "regions": ["JKT", "SBY", "BDG", "DPS"]}
 ```
 
 ---
@@ -487,8 +533,8 @@ http://localhost:13000/d/ops-vision/ops-vision-fund-transfer-dashboard
 
 
 You should see:
-- Success rate ~85%
-- Error rate fluctuating around 15%
+- Success rate ~95%
+- Error rate fluctuating around 5%
 - P95 latency under 1 s
 - Metrics broken down by region in Prometheus
 
@@ -540,7 +586,7 @@ You should see a complete alert lifecycle:
 ### 6. Restore Normal Operation
 
 ```bash
-curl -X POST "http://localhost:18000/config?failure_rate=0.15&latency_max=0.8" \
+curl -X POST "http://localhost:18000/config?failure_rate=0.05&latency_max=0.8" \
   -H "Authorization: Bearer opsvision-poc-key"
 ```
 
@@ -614,7 +660,7 @@ HTTP Status: **422 Unprocessable Entity**
 
 ```bash
 # Test latency_max <= 0
-curl -X POST "http://localhost:18000/config?failure_rate=0.15&latency_max=-0.5" \
+curl -X POST "http://localhost:18000/config?failure_rate=0.05&latency_max=-0.5" \
   -H "Authorization: Bearer opsvision-poc-key"
 ```
 
@@ -655,48 +701,52 @@ Check Alertmanager — look for the alert with `region="JKT"` label.
 
 **Restore:**
 ```bash
-curl -X POST "http://localhost:18000/config?failure_rate=0.15&latency_max=0.8" \
+curl -X POST "http://localhost:18000/config?failure_rate=0.05&latency_max=0.8" \
   -H "Authorization: Bearer opsvision-poc-key"
 ```
 Restart normal random traffic: `curl -s -X POST http://localhost:18000/transfer`
 
 ---
 
-### N-5. Webhook Receiver Down — Verify Alertmanager Retry
+### N-5. Webhook Receiver Down — Verify Alertmanager Retry & Recovery
 
-**Goal:** Confirm Alertmanager buffers alerts and retries delivery when the webhook receiver is temporarily unavailable.
+**Goal:** Confirm Alertmanager retries delivery while the webhook is down, and the alerting pipeline resumes after the webhook recovers.
 
 ```bash
-# Stop the webhook-receiver
-docker stop webhook-receiver
-
-# Trigger an alert (raise failure rate)
+# Ensure traffic is running and an alert has already been delivered
 curl -X POST "http://localhost:18000/config?failure_rate=0.50&latency_max=2.0" \
   -H "Authorization: Bearer opsvision-poc-key"
 
-# Keep traffic running for 2–3 minutes
+# Wait for the alert to fire and initial delivery to succeed (~1-2 min)
+
+# Now stop the webhook-receiver while the alert is still firing
+docker stop webhook-receiver
+
+# Keep traffic running for 1–2 minutes
 ```
 
 **Expected:**
 - Alertmanager UI (http://localhost:19093) shows alert as **Firing**
-- Check Alertmanager logs: `docker logs alertmanager` — you should see retry attempts and error messages about unreachable webhook
-- No data loss — Alertmanager queues the alert
+- Check Alertmanager logs: `docker logs alertmanager` — you should see `level=error` retry attempts (`notify retry canceled after N attempts`) and `level=warn` messages about unreachable webhook
+- Alertmanager does **not** infinitely queue the same notification; it retries up to a limit and then stops until the alert group changes
 
-Now restore the webhook:
+Now restore the webhook **before** resolving the alert:
 ```bash
 docker start webhook-receiver
 ```
 
-**Expected:** Within seconds, the queued alert is delivered to the webhook receiver. Check:
+**Expected:** The alerting pipeline resumes. Once you restore normal config (lowering failure rate) and the alert resolves, a **resolved** notification (or updated firing state) is delivered to the restarted webhook. Check:
 ```bash
 docker logs -f webhook-receiver
 ```
 
-You should see the **firing** alert payload arrive immediately after startup.
+You should see a new `alert_received` event arrive after the webhook comes back up — proving the pipeline recovers end-to-end.
+
+> **Note:** Alertmanager retries individual notifications with exponential backoff, but does not maintain a persistent queue across restarts for the exact same alert group. The pipeline recovery is validated by new notifications (resolve/update) being delivered successfully.
 
 **Restore normal operation:**
 ```bash
-curl -X POST "http://localhost:18000/config?failure_rate=0.15&latency_max=0.8" \
+curl -X POST "http://localhost:18000/config?failure_rate=0.05&latency_max=0.8" \
   -H "Authorization: Bearer opsvision-poc-key"
 ```
 
@@ -740,6 +790,7 @@ This validates that our scrape interval (5s) and `rate()` window (2m–5m) are a
 | Grafana dashboard **not found** | Provisioning still in progress | Wait 10–15 seconds after container start. Refresh or log out and back in. |
 | `POST /config` returns **401/403** | Missing or wrong API key | Include header exactly: `-H "Authorization: Bearer opsvision-poc-key"` |
 | `docker-compose up --build` **fails** | Port already in use | Check `lsof -i :18000` or `lsof -i :13000` and kill conflicting processes, or change ports in `.env` — no code changes needed |
+| `e2e-test.sh` **fails on webhook delivery** | Webhook was stopped in a prior test run | Reset to clean state: `docker-compose down -v && docker-compose up -d`, then re-run |
 
 ---
 
@@ -766,6 +817,7 @@ This submission was prepared with the assistance of AI tools (Claude, ChatGPT) f
 | Architecture design & tech stack selection | Brainstorming & justification drafting | Reviewed and validated against production experience |
 | Prometheus / Grafana configuration | Generated base YAML/JSON configs | Customised thresholds, labels, and rules |
 | FastAPI service code | Scaffolding & metric instrumentation | Reviewed, tested, and adjusted error-rate logic |
+| End-to-end test script (`e2e-test.sh`) | Generated test structure and assertions | Iteratively debugged, fixed Prometheus query encoding, adjusted timing, and validated all 16 assertions pass |
 | Documentation (README) | Structuring and drafting | Edited for accuracy and tone |
 | Diagram generation | Mermaid syntax generation | Validated against conceptual architecture |
 
