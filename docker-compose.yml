@@ -5,7 +5,7 @@ services:
     build: ./fund-transfer-service
     container_name: fund-transfer-service
     ports:
-      - "18000:8000"
+      - "${FUND_TRANSFER_PORT:-18000}:8000"
     environment:
       - FAILURE_RATE=0.15
       - LATENCY_MAX=0.8
@@ -22,7 +22,7 @@ services:
     build: ./webhook-receiver
     container_name: webhook-receiver
     ports:
-      - "18001:8000"
+      - "${WEBHOOK_RECEIVER_PORT:-18001}:8000"
     networks:
       - ops-vision
     healthcheck:
@@ -44,7 +44,7 @@ services:
       - '--web.console.templates=/etc/prometheus/consoles'
       - '--web.enable-lifecycle'
     ports:
-      - "19090:9090"
+      - "${PROMETHEUS_PORT:-19090}:9090"
     networks:
       - ops-vision
     depends_on:
@@ -59,7 +59,7 @@ services:
       - '--config.file=/etc/alertmanager/alertmanager.yml'
       - '--storage.path=/alertmanager'
     ports:
-      - "19093:9093"
+      - "${ALERTMANAGER_PORT:-19093}:9093"
     networks:
       - ops-vision
     depends_on:
@@ -72,11 +72,11 @@ services:
       - ./grafana/provisioning:/etc/grafana/provisioning
       - grafana-data:/var/lib/grafana
     environment:
-      - GF_SECURITY_ADMIN_USER=admin
-      - GF_SECURITY_ADMIN_PASSWORD=admin
+      - GF_SECURITY_ADMIN_USER=${GF_SECURITY_ADMIN_USER:-admin}
+      - GF_SECURITY_ADMIN_PASSWORD=${GF_SECURITY_ADMIN_PASSWORD:-admin}
       - GF_USERS_ALLOW_SIGN_UP=false
     ports:
-      - "13000:3000"
+      - "${GRAFANA_PORT:-13000}:3000"
     networks:
       - ops-vision
     depends_on:

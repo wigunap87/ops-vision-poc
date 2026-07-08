@@ -299,6 +299,7 @@ This PoC demonstrates a working end-to-end pipeline:
 
 ```
 ops-vision-poc/
+├── .env
 ├── README.md
 ├── diagrams/
 │   ├── architecture.mmd
@@ -337,11 +338,32 @@ ops-vision-poc/
 - `curl` (for manual testing)
 - ~2 GB free RAM
 
+### Environment Variables (Optional)
+
+All service ports and Grafana credentials are externalised via `.env`. The repository includes a `.env` file with sensible defaults.
+
+| Variable | Default | Description |
+|----------|---------|-------------|
+| `FUND_TRANSFER_PORT` | `18000` | Host port for Fund Transfer Service |
+| `WEBHOOK_RECEIVER_PORT` | `18001` | Host port for Webhook Receiver |
+| `PROMETHEUS_PORT` | `19090` | Host port for Prometheus |
+| `ALERTMANAGER_PORT` | `19093` | Host port for Alertmanager |
+| `GRAFANA_PORT` | `13000` | Host port for Grafana |
+| `GF_SECURITY_ADMIN_USER` | `admin` | Grafana admin username |
+| `GF_SECURITY_ADMIN_PASSWORD` | `admin` | Grafana admin password |
+
+If any default port conflicts with a local service, edit `.env` before starting the stack — no code changes required.
+
 ### Start the Stack
 
 ```bash
 # Clone / navigate to repo
 cd ops-vision-poc
+
+# Copy environment variables template
+cp .env.example .env
+
+# (Optional) Edit .env if any default port conflicts with your local services
 
 # Build and start all services
 docker-compose up --build
@@ -357,7 +379,7 @@ This will launch:
 | Alertmanager | http://localhost:19093 | Alert routing UI |
 | Grafana | http://localhost:13000 | Dashboards (admin / admin) |
 
-> **Note:** On first run, Grafana may take 10–15 seconds to initialise provisioning.
+> **Note:** If you changed ports in `.env`, use those ports instead. On first run, Grafana may take 10–15 seconds to initialise provisioning.
 
 ---
 
@@ -393,13 +415,15 @@ If any target shows **DOWN** (red), wait 10–15 seconds and refresh — the fir
 
 ### Service URLs
 
-| Service | URL | Notes |
-|---------|-----|-------|
+| Service | Default URL | Notes |
+|---------|-------------|-------|
 | Fund Transfer API | http://localhost:18000/docs | Swagger UI |
 | Prometheus | http://localhost:19090 | Targets, query metrics |
 | Alertmanager | http://localhost:19093 | Active alerts |
 | Grafana | http://localhost:13000 (admin/admin) | Dashboards |
 | Webhook Receiver | http://localhost:18001/docs | Mock webhook |
+
+> If you customised `.env`, adjust the URLs accordingly.
 
 ---
 
@@ -715,7 +739,7 @@ This validates that our scrape interval (5s) and `rate()` window (2m–5m) are a
 | Webhook receiver **not receiving** payload | Alertmanager cannot reach webhook | Check `docker logs alertmanager` — confirm it resolved `webhook-receiver:8000` |
 | Grafana dashboard **not found** | Provisioning still in progress | Wait 10–15 seconds after container start. Refresh or log out and back in. |
 | `POST /config` returns **401/403** | Missing or wrong API key | Include header exactly: `-H "Authorization: Bearer opsvision-poc-key"` |
-| `docker-compose up --build` **fails** | Port already in use | Check `lsof -i :18000` or `lsof -i :13000` and kill conflicting processes, or change ports in `docker-compose.yml` |
+| `docker-compose up --build` **fails** | Port already in use | Check `lsof -i :18000` or `lsof -i :13000` and kill conflicting processes, or change ports in `.env` — no code changes needed |
 
 ---
 
